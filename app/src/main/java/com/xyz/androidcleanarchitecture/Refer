@@ -1,0 +1,1174 @@
+
+//Using Compose and MVVM Architecture Implement Android EV Charging App that schedule charging of trucks.
+// Implement Android Compose EV charging App that schedule charging of trucks.
+/// Android Jetpack Compose MVVM architecture using room databse
+
+
+
+https://github.com/codeWithParas/ChargingPointTest
+
+The app will have the following features:
+
+  Truck Management:
+    Register trucks with details like ID, battery capacity, current charge level, etc.
+    View a list of registered trucks.
+    *
+  Charging Station Management:
+    Add/manage charging stations with details like location, availability, charging speed, etc.
+    View a list of charging stations.
+    *
+  Scheduling:
+    Schedule charging sessions for trucks at specific stations.
+    Consider factors like truck battery level, charging speed, and time constraints.
+    View a list of scheduled charging sessions.
+    *
+  Real-time Monitoring (Basic):
+    Display the current charging status of trucks (e.g., charging, completed, waiting).
+    *
+  Notifications (Basic): Not Implemented
+    Send notifications when charging starts, completes, or if there are any issues.
+
+
+====================================== Learn Compose Basics ======================================
+
+Android Link : https://developer.android.com/courses/pathways/jetpack-compose-for-android-developers-3?authuser=1
+MVVM Project Jetpack Compose Architecture Link - https://www.youtube.com/watch?v=TosPS55y_IY
+
+1) How Compose transpose data into UI ? --------------- 1) Compose Phases ---------------------------------------------------------
+    3 Stages of Compose -> Composition, Layout, Drawing
+                                     (What to show?)     (Where to place?)    (How to render?)
+                            DATA ----> Composition --------> Layout --------> Drawing -----> UI
+
+    --> Composition : During this phase compose Runtime executes compose functions. It outputs a "Tree Data Structure" that represents
+                        your UI. This tree consists of "Layout Node"(start/top node). Layout Node holds complete information in order to
+                        complete the next phase of tree.
+
+    --> Layout      : Then during layout phase each element in tree measures its children and places them in 2d space.
+                        Work of Three Step Algo ->
+                                1) Measure Children, 2) Decide Own Size & 3) Place Children
+
+                                    Row
+                                     /\
+                                Image   Column
+                                            /\
+                                        Text  Text
+
+                      Note : During this 3 steps we visit each node only once. This increases performance.
+
+    --> Drawing     : Finally, in drawing phase each Node in the tree draw its pixels on the screen
+
+
+
+------------------- Compose LifeCycle -----------------
+
+
+
+    Example - Draw Movie Items in a list using compose
+
+    Case 1: Adding element in the bottom of the list : In this case recompose of previously composed elements will not get effected.
+    Item will be added in bottom & Recomposition will not work for previously designed cells in list.
+
+    @Composable
+    fun MoviesScreen(movies: List<Movie>) {
+        Column {
+            for (movie in movies) {
+                // MovieOverview composables are placed in Composition given its
+                // index position in the for loop
+                MovieOverview(movie)
+            }
+        }
+    }
+
+    In the example above, Compose uses the execution order in addition to the call site to keep the instance distinct in the Composition.
+    If a new movie is added to the bottom of the list, Compose can reuse the instances already in the Composition since their location in the list haven't changed.
+
+    Case 2: Adding element in the top or middle of the list : removing or reordering items, it'll cause a recomposition in all MovieOverview calls
+    In this case recompose will work again for every element in list.
+
+    ----- How to fix this ? Case 2 : Avoid Recomposition in List --------
+
+    Key Point: Use the "key composable" to help Compose identify composable instances in Composition. It's important when multiple composables are called from the same call site and contain side-effects or internal state.
+
+    @Composable
+    fun MoviesScreenWithKey(movies: List<Movie>) {
+        Column {
+            for (movie in movies) {
+                key(movie.id) { // Unique ID for this movie
+                    MovieOverview(movie)
+                }
+            }
+        }
+    }
+
+    Case 3 : Skipping if the inputs haven't changed
+    In this case recompose will not work if there is no input data updates.
+
+----------------------------------------- 2) Architecting your Compose UI -------------------------------------------------------
+
+
+
+1) In Compose the UI is immutable—there's no way to update it after it's been drawn.
+2) What you can control is the state of your UI. Every time the state of the UI changes, Compose recreates the
+    parts of the UI tree that have changed.
+3) Composables can accept state and expose events.
+    — for example, a TextField accepts a value and exposes a callback onValueChange
+
+    var name by remember { mutableStateOf("") }
+    OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        label = { Text("Name") }
+    )
+
+    Note :  Because Composables accept state and expose events, the unidirectional data flow pattern fits well with Jetpack Compose.
+
+
+                                    ---------- Unidirectional Data Flow ------------
+
+Link : https://developer.android.com/develop/ui/compose/architecture?authuser=1&continue=https%3A%2F%2Fdeveloper.android.com%2Fcourses%2Fpathways%2Fjetpack-compose-for-android-developers-3%3Fauthuser%3D1%23article-https%3A%2F%2Fdeveloper.android.com%2Fdevelop%2Fui%2Fcompose%2Farchitecture#udf
+
+1) A unidirectional data flow (UDF) is a design pattern where state flows down and events flow up.
+    The core idea is that data flows in a single direction through the application, and changes to the UI are triggered by changes to the data. This creates a clear and predictable flow of information
+
+                                           (Local/Remote Data)
+                                                  STATE
+                 Observable State Change        ||     /\
+              (Using StateFlow or LiveData)     ||     || User Event
+                                                \/     ||
+                                                    UI
+
+2) By following unidirectional data flow, you can decouple composables that display state in the UI from the parts
+    of your app that store and change state.
+
+    Because of decoupling it gives various advantages like ->
+    -> Testability (Decoupling state from the UI )
+    -> State encapsulation (Because state can only be updated in one place and there is only one source of truth for the state of a composable, it's less likely that you'll create bugs due to inconsistent states.)
+    -> UI consistency (All state updates are immediately reflected in the UI by
+            the use of observable state holders, like StateFlow or LiveData.)
+
+3) Compose defines the State object as a "Value" holder, and "Changes to the state Value" trigger a recomposition.
+4) *** You can hold the state in 2 ways, depending on how long you need to remember the value for
+
+       -> remember { mutableStateOf(value) } :
+                    -> mutableStateOf(value) creates a MutableState, which is an observable type in Compose.
+                        Any changes to its value will schedule recomposition of any composable functions that read that value.
+                    -> remember stores objects in the composition, and forgets the object when the composable that called
+                        remember is removed from the composition.
+       -> rememberSaveable { mutableStateOf(value) : retains the state across configuration changes by saving it in a Bundle.
+
+5)        @Composable
+          fun Header(news: News) {
+              // Recomposes when a new instance of News is passed in.
+          }
+
+6)  ViewModels, states, and events: an example
+    Link : https://developer.android.com/develop/ui/compose/architecture?authuser=1&continue=https%3A%2F%2Fdeveloper.android.com%2Fcourses%2Fpathways%2Fjetpack-compose-for-android-developers-3%3Fauthuser%3D1%23article-https%3A%2F%2Fdeveloper.android.com%2Fdevelop%2Fui%2Fcompose%2Farchitecture#example
+
+7)  *** By using ViewModel and mutableStateOf, you can also introduce unidirectional data flow in your app if one of the
+    following is true:
+    -> The state of your UI is exposed via "Observable State Holders", like StateFlow or LiveData.
+    -> The ViewModel handles events coming from the UI or other layers of your app and updates the state holder based on the events.
+
+                                                (Local/Remote Data)
+                                                      STATE
+                                                       ||
+                                                       ||
+                                                       \/
+                                                  STATE HOLDERS (Like - StateFlow or LiveData) (inside ViewModel)
+                     Observable State Change        ||     /\
+                  (Using StateFlow or LiveData)     ||     || User Event
+                                                    \/     ||
+                                                        UI
+
+8) **** ----------- Compose State ? --------------
+
+    Basics : State is the core concept that drives UI updates. It's essentially any value in your application that can
+    change over time, and whose change should trigger a UI refresh (recomposition) to reflect that new value.
+    Think of your Compose UI as a direct reflection of its state.
+
+
+
+
+    -> State needs to be tracked by Compose. How ?
+        : When state is used using remember then it becomes part of Composable Tree
+        : Key Point : onClick = { quantity++ } : State is always mutated outside of composable function(CartItem). So that
+            compose can run frequently or independently in any order.
+            Example : You can make State change using button click
+                       You can make State change using "Side Effects"
+
+    Example : Create MutableState
+        @Composable
+        fun CartItem() {
+            // val quantity: MutableState<Int> = mutableStateOf(1) // Compile Error
+
+            // remember : When state is used using remember then it becomes part of Composable Tree
+            val quantity: MutableState<Int> = remember { mutableStateOf(1) }
+
+            // rememberSaveable : State survive on configuration changes
+            val quantity = rememberSaveable { mutableStateOf(1) }
+
+            // by : Use Delegate property. In this way it will not use "quantity.value" every time
+            val quantity by rememberSaveable { mutableStateOf(1) }
+
+            // Key Point : onClick = { quantity++ } : State is always mutated outside of composable function. So that compose can run frequently or independently in any order.
+            // You can make State change using button click.
+            // You can make State change using "Side Effects".
+
+            Row {
+                Button(onClick = { quantity++ }) {
+                    Text("+")
+                }
+                Text(quantity.value.string())
+                Button(onClick = { quantity-- }) {
+                    Text("-")
+                }
+            }
+        }
+
+        In the above example quantity is used and initialised inside composable function. But in real application
+        quantity variable will be passed as parameter to compose function as a "single source of truth".
+        And also quantity should be immutable w.r.t "single source of truth" principal. This principal structure the
+        code, so that, data can only modify at only one place. In this case if CartItem doesn't own a state it shouldn't
+        be update inside it. Therefore, CartItem needs to notify the caller when user interacts with the buttons to trigger
+        any State updates.
+                        @Composable
+                        fun CartItem(val quantity : Int) {
+
+                            // caller method triggered
+                            Button( onClick -> {
+                            ....increaseQuantity()  -> Notify Caller to "Update State" of quantity variable
+                            ....decreaseQuantity()  -> Notify Caller to "Update State" of quantity variable
+                            })
+                        }
+        "CartItem needs to notify the caller when user interacts with the buttons"
+        This way CartItem will become reusable who owns the quantity for each CartItem.
+
+                        // Caller Compose Function
+                        @Composable
+                        fun Cart(viewModel: CartViewModel = ViewModel()) {
+                             // Create list of cart item.
+                             LazyColumn {
+                                items(cartItems) { item ->
+                                  CartItem(
+                                     quantity = item.quantity,
+                                  )
+                                }
+                             }
+                        }
+
+                        // The process of making CartItem reusable for each item is called "State Hoisting"
+                        // "State Hoisting" (meaning in Hindi ->  "Uthana" : Items Lifted & Uploaded into Ship)
+                        // We hoisted "quantity state" from "CartItem" to "Cart"
+
+                        @Composable
+                        fun CartItem(val quantity : Int) {
+
+                            // caller method triggered
+                            Button( onClick -> {
+                            ....increaseQuantity()  -> Notify Caller to "Update State" of quantity variable
+                            ....decreaseQuantity()  -> Notify Caller to "Update State" of quantity variable
+                            })
+                        }
+
+        In the above case, Who is responsible for each CartItem quantities ?
+        Here comes the topic of "State Hoisting".
+        We can imaging a composable "Cart" that provide list of items.
+        The process of making CartItem reusable is called "State Hoisting"
+
+
+9) ------------------ State Hoisting ---------------------
+    The process of making CartItem reusable for each item is called "State Hoisting"
+    "State Hoisting" (meaning in Hindi ->  "Uthana" : Items Lifted & Uploaded into Ship)
+    We hoisted "quantity state" from "CartItem" to "Cart"
+
+    State Hosting is a Pattern of moving prior State out of a composable to make it less Stateful. Therefore,
+    more reusable in your app.
+    Stateless Composable is a composable that doesn't hold any prior state at all.
+
+    *** Imp ***
+    Composable should receive state as parameters and communicates events "up" using lambda's.
+
+                                               CART()
+           CartItem() receive quantity State  ||     /\
+                                              ||     || User Event (using lambda's)
+                                              \/     ||
+                                           CART_ITEM(quantity)
+
+    So CartItem() can be modified to
+
+                            @Composable
+                            fun CartItem(
+                                quantity : Int,                     // STATE
+                                increaseQuantity: () -> Unit,       // Exposed EVENT
+                                decreaseQuantity: () -> Unit        // Exposed EVENT
+                            ) {
+                                // caller method triggered
+                                Button( onClick -> {
+                                    ....increaseQuantity()  -> Notify Caller to "Update State" of quantity variable
+                                    or..decreaseQuantity()  -> Notify Caller to "Update State" of quantity variable
+                                })
+                            }
+
+    And Cart() can be modified to : Logic to increment or decrement quantity can be delegated to viewModel as the owner of Cart data.
+
+                            @Composable
+                            fun Cart(viewModel: CartViewModel = ViewModel()) {
+
+                                val cartItems by viewModel.cartItems
+
+                                LazyColumn {
+                                    items(cartItems) { item ->
+                                        CartItem(
+                                           quantity = item.quantity,
+                                           increaseQuantity = {
+                                                // delegate
+                                                viewModel.incrementQuantity(item)
+                                           },
+                                           increaseQuantity = {
+                                                // delegate
+                                                viewModel.decreaseQuantity(item)
+                                           }
+                                        )
+                                    }
+                                }
+                            }
+
+    <<<<< ******** =================  "State Hoisting"  ================= ******* >>>>>>
+
+    (meaning in Hindi ->  "Uthana" : Items Lifted & Uploaded into Ship)
+    A technique to move "State" out of composables to improve reusability and testability.
+
+    ********** IMPORTANT ************
+
+    Now after seeing various cases. I can say State Hoisting can be classified as 2 types -
+
+    Type 1 : -- State Hoisting Outside of Compose --
+            Act on Custom Data(Works on business data)
+                            -> Just Like Above Case -> communicates events "up" using lambda's.
+            Here, ViewModel is the lowest ancestor and Hoisting Owner of the state.
+
+            Example : Inside ViewModel
+                           private val _state = MutableStateFlow(ProductsViewStates())
+                           val state = _state.asStateFlow()
+
+    Type 2 : -- State Hoisting Inside Compose --
+            Act on Composables (or inside Compose) -> Refer below ChatScreen example -
+                For example -> LazyListState is hosted by LazyColumn (check inside LazyDsl.kt).
+                                But LazyListState we can also pass from parent composables into inherited components and finally down to LazyColumn.
+                                In this way we can control scrolling behaviour of a list from any where in overall screen context.
+        Fig.1
+                ChatScreen
+                    /\
+                   /  \
+          UserInput    MessageList
+                            /\
+                           /  \
+                     Button    LazyColumn
+                             (LazyListState)                                Fig.2 --> rememberLazyListState()
+
+                                                                                    ChatScreen (LazyListState)
+                                                                                        /\
+                                                                                       /  \
+                                                                          SendUserInput    MessageList (LazyListState)
+                                                         [lazyListState.scrollToItem(i)]        /\
+                                                                                               /  \
+                                                                                   JumpToBottom    LazyColumn
+                                                                [lazyListState.scrollToItem(i)]    (LazyListState)
+
+                                                         Fig.2 We are Hoisting "LazyListState" as required and changing the owner
+
+    Example :- Lets suppose we have Chat screen and we want to auto scroll to the bottom of chat list in 2 cases :-
+            -> whenever user press "Send" button after typing any msg, &
+            -> whenever user presses "Jump to bottom" button on screen
+    According to fig.1 "LazyListState" is by default hosted by LazyColumn. But we have to create instance of "LazyListState" from ChatScreen
+    and pass it to other components where we can make use of it so that we can control scrolling behaviour of list. Fig.2
+
+    @Composable
+    private fun ChatScreen(...)
+    {
+        val scrollState = rememberLazyListState()
+        MessageList(messages, scrollState)
+
+        UserInput(
+            onMessageSent = {
+                scope.launch {
+                    scrollState.scrollToItem(0)
+                }
+            }
+        )
+    }
+
+        @Composable
+        private fun MessageList(
+            messages: List<Message>,
+            scrollState: LazyListState
+        ){
+            LazyColumn(
+                state = scrollState
+            ) {
+                items(messages, key = { key }) { item ->
+                    Message(...item...)
+                }
+            }
+
+            JumpToBottom(
+                onClicked = {
+                    scope.launch {
+                        scrollState.scrollToItem(0)
+                    }
+                }
+            )
+        }
+
+    Note : Place State in the lowest common ancestor. So that it can be provided in compose hierarchy.
+
+
+
+
+10) ------------------------ Stateful and Stateless Composables (Revisit State Hoisting)--------------------
+
+    Stateless Composable Function
+        ---> This is plane composable that show data on UI.
+        ---> Loose data binding.
+        ---> Good to use. Easy to test.
+        ---> No side effect on data. Easy to test.
+        * They do not have any state holder.
+        * They receive all the data they need as parameters.
+        * They use those parameters to describe the UI.
+        They don't change any of the parameters or any other variables.
+        *** They don't use remember or any other state-holding mechanism.
+        Doesn't store any state internally inside function.
+        Doesn't modify any external state. (No side effect)
+        Stateless composables are more reusable.
+
+            @Composable
+            fun Greeting(name: String) {
+                Text(text = "Hello, $name!")
+            }
+
+    Stateful Composable Function
+        ---> This could modify data state.
+        ---> Tightly hold data.
+        ---> Not fit to use. More complex to test.
+        ---> Direct Side effects on data. Not Easy to test.
+        They use State Holder inside same function.
+        They use remember to store state.
+        They can modify their internal state.
+        They can use the internal state to describe the UI.
+        Less Reusable: They are less reusable than stateless composables because they depend on their internal state.
+        More Complex: They are more complex to test because you need to consider the different states the composable can be in.
+        Side Effects: They can modify their internal state, which can be considered a side effect.
+
+            @Composable
+            fun Counter() {
+                // State Holder inside same function
+                var count by remember { mutableStateOf(0) }
+
+                Button(onClick = { count++ }) {
+                    Text("Count: $count")
+                }
+            }
+
+    Important : We need something in between of Stateless and Stateful Composables
+
+    ---------- Here Comes the "State Hoisting" -----------
+
+    A technique to move state out of composables to improve reusability and testability.
+    For example : We move out state holders from compose function to ViewModel.
+    ---> "State Hoisting" (meaning in Hindi ->  "Uthana" : Items Lifted out & Uploaded into Ship)
+    ---> Here data state is updated inside Parent/Caller composable function area.
+        State hoisting is the practice of moving state out of a composable and passing it down as a parameter.
+        This turns a stateful composable into a stateless one.
+        Benefits:
+            Improved Reusability: Stateless composables are more reusable.
+            Better Testability: Stateless composables are easier to test.
+            Easier to Reason About: It's easier to understand how the UI will behave when state is managed externally.
+            Decoupling: It decouples the composable from the state management logic.
+    ---> No side effect on data. Easy to test.
+
+11) ------------- ViewModel -------------
+    - ViewModels can be used as StateHolders for states that is used w.r.t business logics.
+    - ViewModels have 2 responsibilities -
+               First, providing access to the business logic of the application that is placed in other layer of
+                architecture hierarchy such as repository or use-cases.
+               Secondly, preparing the application data for presentation in a particular screen. This is the UI state of the screen
+                represented with an observable type.
+
+                    class CartViewModel(
+                        private val repository: SnackRepository,
+                        private val savedState: SavedStateHandle
+                    ) : ViewModel() {
+
+                        val uiState: State<CartUiState> = ...
+                        ...
+                        fun incrementQuantity() { ... }
+                        fun decrementQuantity() { ... }
+                        ...
+                    }
+
+                In a pure Compose app, we can use Composes state types. But in a Hybrid app you might use
+                another observable construct, like stateflow.
+
+    - ViewModels as source of truth :-
+                -> Hoist state out of the composition and have a longer lifespan.
+                -> Responsible for business logic of screen and decide what data to display using UI states.
+                -> Depends on other layers i.e data and business(domain) layers.
+                -> ViewModels are recommended for screen level composables.
+
+    - Use of ViewModels benefits over using State Holders directly (like- mutableStateOf)
+                -> operation survive configuration changes.
+                -> Well integrated with Jetpack libraries (like - Hilt and Navigation)
+                -> Using Hilt you can get a dependencies provided by Hilt with a line of code.
+                -> Navigation caches ViewModels while the screen is on the backstack, meaning that the data is
+                    instantly available when you return to a destination screen. Then the ViewModel is cleared when the
+                    destination is popped off the backstack, ensuring your state is automatically cleaned up.
+
+    - All of this is very difficult to do with StateHolders(like - remember { mutableStateOf() }) that follow the lifecycle of Composable screen.
+    - It is also possible for a screen-level composable to have a State-Holders and a ViewModel. Since the viewModel lives longer,
+        stateHolders could take the ViewModel as a dependency. Putting this into practice - in addition to CartViewModel we had in
+        the Cart composable, you could also have an additional CartState that contains UI Elements state and UI logic.
+
+                class CartState(
+                    lazyListState: LazyListState,       // UI element state
+                    resources: Resources,
+                    expandedItems: List<Item> = emptyList()     // UI logic
+                ) {
+                    ...
+                    fun formatPrice(...) {...}
+                    ...
+                }
+        LazyListState to know about scroll-position in large shopping carts, resources to format messages and prices, and the state of
+        each item if we allow them to be expanded to show more information.
+
+12) ----------- Advanced State And Side Effects --------------
+
+    A side-effect in Compose is a change to the state of the app that happens outside the scope of a composable function.
+
+    First Understand the requirement - Why it requires -
+
+    Problem Case 1 :
+        Assume, We have created a Compose Function to show movie list items.
+        Each item in the list loads network Image. So in compose how you will do this ?
+        Network image operation has to be executed on separate thread. Also it should not
+        effect any on going operation of list creation state.
+    Solution Problem Case 1 :
+        To do that create suspend functions safely from inside a composable, which triggers
+        a "coroutine-scoped side-effect in Compose". (This is called LaunchedEffect)
+
+    Problem Case 2 : Showing splash screen and at the same time loading things from the background.
+
+    *** Note : Is Side Effects Problematic in Compose ?
+    Answer : Yes. Not always.
+    Side Effect is not a problem, but it is a solution that provides multithreading benefits during compose lifecycle.
+    Just to be in general -> Side Effect is any change to the state of your app that happens outside the scope of a composable function.
+
+    So the Question is Where/When we should use this in the project ?
+        In the project when we create composables(during app launch) and at the same time there is a requirement to load
+        heavy ui change(means we do state(or data) change that in return may can effect total ui state change) which
+        will going to take some time to finish. This heavy operation in between is going to effect our current UI state or state in execution.
+        So we need a way so that we can execute this heavy operation without effecting our ongoing UI state.
+        So Side Effects provide some API's that will help in such scenarios -
+        LaunchedEffect, rememberUpdatedState, DisposableEffect, produceState, and derivedStateOf
+
+    --> What are Side Effects ?
+        A side effect is any change to the state of your app that happens outside the scope of a composable function.
+        For example - Inside viewModel we have "MutableStateFlow(ProductsViewStates())" that is responsible to hold states w.r.t data events.
+                    LoadingState, SuccessState, ErrorState, etc
+
+                    data class ProductsViewStates(
+                        val isLoading: Boolean = false,
+                        val products: List<Product> = emptyList(),
+                        val error: String? = null
+                    )
+    Other example, opening a new screen when the user taps on a button, or showing a message when the app doesn't have Internet connection.
+    So basically, any change in App States, are called Side Effects.
+
+    --> Why are Side Effects Problematic in Compose?
+        Answer : Compose functions have unique properties (like - Recompose, Skipping, Discarding).
+        Ex : During recompose user presses button to change state
+                 Now if you directly perform side effects(any data change) inside composables, you can have serious problems -
+                 Like - Unpredictable behaviour, Incorrect States, Performance issue
+                 Unnecessary side effects can cause performance problems.
+
+    --> How to Handle Side Effects in Compose ?
+        Using Side effect APIs such as LaunchedEffect, rememberUpdatedState, DisposableEffect, produceState, and derivedStateOf
+
+    Refer Project From This Link :
+        Link : https://developer.android.com/codelabs/jetpack-compose-advanced-state-side-effects?authuser=1&continue=https%3A%2F%2Fdeveloper.android.com%2Fcourses%2Fpathways%2Fjetpack-compose-for-android-developers-3%3Fauthuser%3D1%23codelab-https%3A%2F%2Fdeveloper.android.com%2Fcodelabs%2Fjetpack-compose-advanced-state-side-effects#0
+
+        What you'll learn
+            -> How to observe streams of data from Compose code to update the UI.
+            -> How to create a state holder for stateful composables.
+            -> Side effect APIs such as LaunchedEffect, rememberUpdatedState, DisposableEffect, produceState, and derivedStateOf.
+            -> How to create coroutines and call suspend functions in composables using the rememberCoroutineScope API.
+
+
+    1) --------- LaunchedEffect ---------
+
+        ---gemini---
+       LaunchedEffect is a composable function that launches a coroutine that's scoped to the composition. This means:
+       Suspend Function Execution: It's designed to run suspend functions, which are functions that can be paused and resumed.
+       ---Ex - open drawer suspend fn
+       ---Ex - scrollToItem suspend fn
+       ---Ex - database operations
+       ---Ex - showing snack bar
+
+       Problem ->
+       Start a timer(delay) that will not be going to effected(restart) by ui recompose and stateHolder value change.
+       How you can achieve this ?
+
+       This is used to run suspend function within the scope of a composable.
+       Ex : Making N/w request, reading/writing database, perform asynchronous operation.
+       Features : It launches a coroutine that is scoped to the current composable.
+                  It will auto canceled when composable leaves the composition.
+                  It will restarted if the "key" changes.
+
+       Refer : https://developer.android.com/codelabs/jetpack-compose-advanced-state-side-effects?authuser=1&continue=https%3A%2F%2Fdeveloper.android.com%2Fcourses%2Fpathways%2Fjetpack-compose-for-android-developers-3%3Fauthuser%3D1%23codelab-https%3A%2F%2Fdeveloper.android.com%2Fcodelabs%2Fjetpack-compose-advanced-state-side-effects#4
+       Ex : Loads background data on splash screen.
+                  import androidx.compose.runtime.LaunchedEffect
+                  import kotlinx.coroutines.delay
+
+                  @Composable
+                  fun LandingScreen(onTimeout: () -> Unit, modifier: Modifier = Modifier) {
+                      Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                          // Start a side effect to load things in the background
+                          // and call onTimeout() when finished.
+                          // Passing onTimeout as a parameter to LaunchedEffect is wrong! Don't do this.
+                          // We'll improve this code in a sec.
+
+                          LaunchedEffect(onTimeout) {        ------Prob 1 fix-------> LaunchedEffect(Unit) { ... }
+                              delay(SplashWaitTime) // Simulates loading things
+                              onTimeout()
+                          }
+
+                          Image(painterResource(id = R.drawable.ic_crane_drawer), contentDescription = null)
+                      }
+                  }
+       Some side-effect APIs like LaunchedEffect take a variable number of keys as a parameter that are used to restart the effect whenever one of those keys changes.
+
+       ****** Prob 1 -> Have you spotted the error? ********
+
+        Explain Error : The problem is - Here LaunchedEffect executes twice on changing onTimeout value during the same lifecycle of this composable.
+                        Because of this delay() will restart again and so splash time will get increased. We do not want this.
+        What actually we want is that, LaunchEffect should run at once each compose lifecycle.
+
+        We wouldn't want to restart the LaunchedEffect if callers to this composable function pass a
+        different onTimeout lambda value. That'd make the delay start again and you wouldn't be meeting the requirements.
+
+        *** Solution To This Problem ->
+
+        Let's fix this. To trigger the side-effect only once during the lifecycle of this composable,
+        use a constant(Unit) as a key, for example LaunchedEffect(Unit) { ... }.
+
+        However, now there's a different issue.
+
+       ***** Prob 2 **********
+
+       // PROBLEM 2 - SINCE AFTER DOING FIX FOR PROBLEM 1, IT WILL NOT RUN AGAIN DURING RECOMPOSE & SO IT WILL NOT HAVE ACCESS TO THE LATEST STATE VALUE FROM RECOMPOSITION,
+       so i.e why after completion of LaunchEffect it will not able to give latest state value.
+       // SOLUTION PROB 2 -> So to keep track of latest state value we can use rememberUpdatedState()
+
+        If onTimeout changes while the side-effect is in progress, there's no guarantee that the last onTimeout is called
+        when the effect finishes. To guarantee that the last onTimeout is called, remember onTimeout using
+        the rememberUpdatedState API. This API captures and updates the newest value:
+
+        import androidx.compose.runtime.getValue
+        import androidx.compose.runtime.rememberUpdatedState
+        import kotlinx.coroutines.delay
+
+        @Composable
+        fun LandingScreen(onTimeout: () -> Unit, modifier: Modifier = Modifier) {
+            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+
+                // This will always refer to the latest onTimeout function that
+                // LandingScreen was recomposed with
+
+                val currentOnTimeout by rememberUpdatedState(onTimeout)
+
+                // Create an effect that matches the lifecycle of LandingScreen.
+                // If LandingScreen recomposes or onTimeout changes,
+                // the delay shouldn't start again.
+
+                // Overall Overview of "LaunchedEffect" and "rememberUpdatedState"
+                // Key : Unit -> Create an effect that matches the lifecycle of LandingScreen.
+                // So LaunchedEffect will only call when composition starts initially after that it is not going
+                // to call again because here 'key' is Unit. (This key will not going to change.)
+                // But at the same time "rememberUpdatedState" will hold the latest value if any recompose happen.
+                LaunchedEffect(Unit) {
+
+                    delay(SplashWaitTime)
+
+                    // currentOnTimeout() : This will call "showLandingScreen = false" in parent function compose call
+                    // And after that MainScreen() recompose again -> then CraneHome() is called
+                    currentOnTimeout()
+                }
+
+                Image(painterResource(id = R.drawable.ic_crane_drawer), contentDescription = null)
+            }
+        }
+
+        @Composable
+        private fun MainScreen(onExploreItemClicked: OnExploreItemClicked) {
+            Surface(color = MaterialTheme.colors.primary) {
+                var showLandingScreen by remember { mutableStateOf(true) }
+                if (showLandingScreen) {
+                    LandingScreen(onTimeout = { showLandingScreen = false })
+                } else {
+                    CraneHome(onExploreItemClicked = onExploreItemClicked)
+                }
+            }
+        }
+
+
+        --------------------------- REVISITING ABOVE CASE AGAIN ------------------- LaunchEffect & rememberUpdatedState -----------------
+
+        To understand this let's create one Story -> Suppose we want to fetch some data on Splash.
+
+        Step 1 ->   Suppose I am having a complete app with MVVM architecture. Local repository and database already initialized in main activity.
+                    And because of Hilt dependency injection flow, "MainViewModel" will start its job to fetch data from local repository and remote api.
+        This is all good - - - - >
+        Step 2 ->   Now, App start launching Splash screen inside MainActivity. There we already injected "MainViewModel". From this "MainViewModel" we are fetching data using Step 1.
+        Step 3 ->   After fetching the data we will stop showing Splash and move to next screen.
+
+        SOLUTION - ****************************** IMPORTANT $$$$
+
+                We can use LaunchedEffect to do this. It will execute coroutine scope in which we can provide time delay().
+                So basically using this, we can executes long running operation from inside Composables.
+                There are mainly 2 problems with LaunchedEffect when we use this inside composables.
+
+        PROBLEM 1 - IT WILL EXECUTES AGAIN DURING RECOMPOSE (after fetching updated data from MainViewModel)- which we don't want -> Solution -> LaunchedEffect(Unit) { ... }
+        PROBLEM 2 - SINCE AFTER DOING FIX FOR PROBLEM 1, NOW IT IS NOT GOING TO RUN AGAIN DURING RECOMPOSITION(w.r.t new state value)
+                    & SO IT WILL NOT HAVE ACCESS TO THE LATEST STATE VALUE FROM RECOMPOSITION.
+        so i.e why after completion of LaunchEffect it will not able to give latest state value, in this situation we have to provide latest state value to LaunchedEffect.
+        SOLUTION PROB 2 -> So to keep track of latest state value we can use "rememberUpdatedState()" inside "LandingScreen" composable.
+
+        So inside LandingScreen when you use ->
+        Problem  ---> onTimeout(stateUpdateValue) -> gives old value from the point when LaunchEffect starts its execution.
+        Solution ---> onTimeout(stateValue) -> gives latest value from the point when LaunchEffect starts its execution.
+
+        Note : "rememberUpdatedState()" -> means it will keep updating the latest state value inside LaunchEffect(or CoroutineScope). After execution over then control
+        return from CoroutineScope(Here LaunchEffect - after doing long running operation) to the ComposableScope having updated value.
+
+
+                class MainActivity : ComponentActivity() {
+                    private val mainViewModel: MainViewModel by viewModels()   // Injected "MainViewModel"
+                    override fun onCreate(savedInstanceState: Bundle?) {
+                        super.onCreate(savedInstanceState)
+                        enableEdgeToEdge()
+                        setContent {
+
+                            val stateValueChange = remember { mutableStateOf(mainViewModel.state.value) }   // -----> Value that can change from "MainViewModel", step 1, after some delay
+
+                            val stateValueChange = remember { mutableStateOf("First State") }
+                            // Or consider using LaunchedEffect/coroutine scope to mock above behaviour, basically to update value after some delay
+                            LaunchedEffect(Unit) {
+                                delay(5000)
+                                stateValueChange = "Second State"
+                            }
+                            AndroidCleanArchitectureTheme {
+                                Scaffold( ...) {
+                                    if(stateValueChange)
+                                    LandingScreen(stateValueChange, onTimeout = { str ->
+                                         Toast.makeText(this@MainActivity, str, Toast.LENGTH_SHORT).show()
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+
+                        @Composable
+                        fun LandingScreen(stateUpdateValue: String, onTimeout: (str: String) -> Unit, modifier: Modifier = Modifier) {
+                            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+
+                                val stateValue by rememberUpdatedState(stateUpdateValue)     //----------------->------Prob 2 fix------->
+
+                                LaunchedEffect(Unit) {
+                                    delay(8000)
+                                    onTimeout(stateUpdateValue) //----------------->------Prob 2 ------->
+                                    //onTimeout(stateValue)     //----------------->------Prob 2 fix------->
+                                }
+                                Image(painterResource(id = R.drawable.ic_crane_drawer), contentDescription = null)
+                            }
+                        }
+
+
+    2) --------- rememberUpdatedState ---------
+
+        Consider above example - LandingScreen()
+        This is used when you need to capture the latest value of a state variable inside a LaunchedEffect or other effect.
+        Using
+
+                // Overall Overview of "LaunchedEffect" and "rememberUpdatedState"
+                // Key : Unit -> Create an effect that matches the lifecycle of LandingScreen.
+                // So LaunchedEffect will only call when composition starts initially after that it is not going
+                // to call again because here 'key' is Unit. (This key will not going to change.)
+                // But at the same time "rememberUpdatedState" will hold the latest value if any recompose happen.
+
+
+        Now lets try conclude some points - Questions can be raised ->
+
+        1) How LaunchedEffect and rememberUpdatedState can be used together ?
+        Ans : Just like above example. Loading splash screen and changing the state of timer.
+
+        2) What actually both are doing ?
+        Ans : Firstly, Due to "Unit" Key the "LaunchedEffect(Unit)" doesn't effected by recompose(or stateHolder value change)
+                        because we do not want to restart timer(delay).
+              Secondly, "rememberUpdatedState" will keep the latest value. And provide this latest value
+                        to the LaunchedEffect that was already in execution (without recalling it again).
+
+        SUMMARY -
+            Inside LaunchedEffect block we do not want to restart timer in any case - recompose and state value change.
+                So we can stop re-execution of LaunchedEffect block using “Unit” key and “rememberUpdatedState”.
+                “LaunchedEffect(key : Unit)” - it will not allow any execution inside LaunchedEffect block on recompose.
+                “rememberUpdatedState” - it will provide latest value to LaunchedEffect block without executing it again.
+
+        So basically here we are trying to do some long running operation inside "LaunchedEffect block" of
+        compose function, without having any effect of re-compose and data state change.
+
+        Note : Here "long running operation" is calculation (API call or delay timer). Not UI rendering.
+
+
+    3) --------- rememberCoroutineScope ---------
+
+    rememberCoroutineScope is a composable function that returns a CoroutineScope
+        that's bound to the point in the composition where it's called.
+
+    rememberCoroutineScope :- It basically help us in doing long running operation on some UI events.
+    For example - OpenDrawer, ScrollToPosition in a list, Show Snack-bar, etc.
+
+    Note : Here "long running operation" is UI rendering.
+
+    *** Problem - Some Compose APIs are suspend functions. Example - open() function for drawer is suspend fn.
+    How we can call this inside compose ?
+
+    Answer : Using the rememberCoroutineScope API returns a CoroutineScope which is bound to the point
+                in the Composition where you call it.
+
+    @Composable
+    fun CraneHome(
+        onExploreItemClicked: OnExploreItemClicked,
+        modifier: Modifier = Modifier,
+    ) {
+        val scaffoldState = rememberScaffoldState()
+        Scaffold(
+            scaffoldState = scaffoldState,
+            modifier = Modifier.statusBarsPadding(),
+            drawerContent = {
+                CraneDrawer()
+            }
+        ) {
+            val scope = rememberCoroutineScope()         <--------
+            CraneHomeContent(
+                modifier = modifier,
+                onExploreItemClicked = onExploreItemClicked,
+                openDrawer = {
+                    // scaffoldState.drawerState.open()
+                    scope.launch {                      <--------
+                        scaffoldState.drawerState.open()
+                    }
+                }
+            )
+        }
+    }
+
+    other Example : Show a snack-bar, Scroll to an item in a LazyColumn or LazyRow.
+
+
+    4) -------------- Disposable Effect --------------
+
+    --- gemini ---
+    DisposableEffect is a composable function that allows you to perform side effects that need to be cleaned up. This is essential for preventing resource leaks and ensuring that your app behaves correctly.
+
+    Refer : Link : https://developer.android.com/codelabs/jetpack-compose-advanced-state-side-effects?authuser=1&continue=https%3A%2F%2Fdeveloper.android.com%2Fcourses%2Fpathways%2Fjetpack-compose-for-android-developers-3%3Fauthuser%3D1%23codelab-https%3A%2F%2Fdeveloper.android.com%2Fcodelabs%2Fjetpack-compose-advanced-state-side-effects#7
+
+    Problem Scenario - Loading MapView Activity in current MainActivity Compose lifecycle.
+    Solution : As the MapView is a View and not a composable, you want it to follow the lifecycle of the Activity where it's used as well as the lifecycle of the Composition
+    That means you need to create a LifecycleEventObserver to listen for lifecycle events and call the right methods on the MapView.
+
+    Start by creating a function that returns a LifecycleEventObserver that calls the corresponding methods in a MapView
+    Util.kt
+
+    private fun getMapLifecycleObserver(mapView: MapView): LifecycleEventObserver =
+        LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_CREATE -> mapView.onCreate(Bundle())
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                else -> throw IllegalStateException()
+            }
+        }
+
+    Now, you need to add this observer to the current lifecycle, which you can get using the current LifecycleOwner
+    You need a side effect that tells you when the effect is leaving the Composition so that you can perform some cleanup code
+    DisposableEffect is meant for side effects that need to be cleaned up after the keys change or the composable leaves the Composition
+
+    @Composable
+    fun rememberMapViewWithLifecycle(): MapView {
+        val context = LocalContext.current
+        val mapView = remember {
+            MapView(context).apply {
+                id = R.id.map
+            }
+        }
+
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(key1 = lifecycle, key2 = mapView) {
+            // Make MapView follow the current lifecycle
+            val lifecycleObserver = getMapLifecycleObserver(mapView)
+            lifecycle.addObserver(lifecycleObserver)
+
+            // cleaned up after the keys change or the composable leaves the Composition
+            onDispose {
+                lifecycle.removeObserver(lifecycleObserver)
+            }
+        }
+
+        return mapView
+    }
+
+    DisposableEffect : Basically used to add a LifeCycle Observer(sideEffect) to another(parent) LifeCycle. So that parent compose can work
+    synchronously in both cases. If parent composition leaves or any change happen in "Keys" then it will clear side effect.
+
+
+    --- From Gemini ---
+
+    This is a crucial Effect API for managing side effects that require cleanup when the composable leaves the composition or when the keys change.
+    What is DisposableEffect? DisposableEffect is a composable function that allows you to perform side effects that need to be cleaned up.
+    This is essential for preventing resource leaks and ensuring that your app behaves correctly
+
+
+    5) ----------- produceState ---------
+    Refer : https://developer.android.com/codelabs/jetpack-compose-advanced-state-side-effects?authuser=1&continue=https%3A%2F%2Fdeveloper.android.com%2Fcourses%2Fpathways%2Fjetpack-compose-for-android-developers-3%3Fauthuser%3D1%23codelab-https%3A%2F%2Fdeveloper.android.com%2Fcodelabs%2Fjetpack-compose-advanced-state-side-effects#8
+
+    produceState allows you to convert non-Compose state into Compose State.
+    In MVVM project we have created ProductsViewStates and from ViewModel we have
+    initiated non compose state and observed on compose function.
+
+    Example - Gemini ---> Produce State in compose ?
+
+    // Simulate a callback-based API
+    class MyCallbackApi {
+        private var callback: ((String) -> Unit)? = null
+
+        fun registerCallback(cb: (String) -> Unit) {
+            callback = cb
+        }
+
+        fun unregisterCallback() {
+            callback = null
+        }
+
+        suspend fun simulateUpdates() {
+            delay(1000)
+            callback?.invoke("Update 1")
+            delay(1000)
+            callback?.invoke("Update 2")
+        }
+    }
+
+    @Composable
+    fun CallbackExample() {
+        val api = remember { MyCallbackApi() }
+
+        val myState by produceState<String>(initialValue = "Initial") {
+            api.registerCallback { value = it }
+            api.simulateUpdates()
+            awaitDispose { api.unregisterCallback() }
+        }
+
+        Text(text = "State: $myState")
+    }
+
+
+13) ----------- getValue() and setValue() ----------------------
+
+
+    getValue() and setValue() :-
+
+    These are essential concepts for understanding how state is managed and updated in a reactive way.
+    The Core Idea: State and MutableState In Jetpack Compose, state is represented by the State and MutableState interfaces.
+
+    MutableState<T>: Represents a state holder that can be read and modified.
+    When the value of a MutableState changes, Compose is notified, and recomposition is triggered.
+    mutableStateOf() The most common way to create a MutableState is using the mutableStateOf() function
+
+    @Composable
+    fun MyComposable() {
+        val myState = remember { mutableStateOf(0) }
+        // ...
+    }
+
+    -> mutableStateOf(0): This creates a MutableState<Int> and initializes it with the value 0.
+    -> remember: This ensures that the MutableState is preserved across recompositions.
+
+    getValue() and setValue(): Delegation
+    -> They are operator functions that are used with property delegation.
+    -> Property Delegation :
+            Property delegation is a Kotlin feature that allows you to delegate the responsibility
+            of getting and setting a property's value to another object.
+    -> How it Works with MutableState When you use the by keyword with a MutableState, you're delegating
+        the get and set operations to the MutableState object.
+
+        @Composable
+        fun MyComposable() {
+            var myState by remember { mutableStateOf(0) } // Property delegation
+
+            // ...
+            println(myState) // This uses getValue()
+            myState = 10 // This uses setValue()
+            // ...
+        }
+
+        Delegation: The "by" keyword tells Kotlin that the get and set operations for myState should be
+        delegated to the MutableState object.
+        This is equivalent to calling myState.value.
+        - getValue() and setValue() are operator functions used for property delegation with MutableState.
+
+
+
+
+14) ----------- ViewModel vs AndroidViewModel ----------------------
+
+        ViewModel - (no Android dependency(context) - better to use - better to test) - Recommended
+        Purpose: The ViewModel class is designed to store and manage UI-related data in a lifecycle-conscious way. It allows data to survive configuration changes, such as screen rotations.
+        Lifecycle-Aware: ViewModel is aware of the lifecycle of the UI controller (Activity or Fragment) it's associated with. It survives configuration changes and is cleared when the UI controller is finally destroyed.
+        Data Storage: It's primarily used to hold data that needs to be displayed in the UI and to handle UI-related logic.
+        No Android Dependencies: The key point is that ViewModel itself does not have any direct dependencies on Android components like Context. This makes it highly testable and reusable.
+        Testability: Because it doesn't depend on Android, you can easily write unit tests for your ViewModel without needing to mock or set up Android-specific environments.
+        Part of the Jetpack library: It is part of the androidx.lifecycle:lifecycle-viewmodel-ktx library.
+
+        AndroidViewModel - (direct depend on Android context - not better to use - not better to test)
+        Purpose: AndroidViewModel is a subclass of ViewModel that provides access to the Application context.
+        Application Context: It holds a reference to the Application instance, which is a singleton and represents the entire application's context.
+        Android Dependencies: Because it has the Application context, AndroidViewModel does have a direct dependency on Android.
+        When to Use: You would use AndroidViewModel when you specifically need the Application context within your ViewModel. This is relatively rare.
+        Testability: AndroidViewModel is less testable than ViewModel because it depends on the Android Application class. You'll need to mock the Application context in your unit tests.
+        Part of the Jetpack library: It is part of the androidx.lifecycle:lifecycle-viewmodel-ktx library.
+        --- use AndroidViewModel only when you want to use Android specific resource.
+
+
+15) ----------- Can we share a viewModel between activities ----------------------
+
+    Since ViewModel LifeCycle is longer than the compose functions we can use that for communication.
+    Yes, you can absolutely share a ViewModel between Activities in Android. This is a common and recommended practice for sharing data and state between different parts of your application
+
+    // Shared ViewModel
+    class SharedViewModel : ViewModel() {
+        var data: String = ""
+    }
+
+    // First Activity
+    class MainActivity : AppCompatActivity() {
+        private val sharedViewModel: SharedViewModel by viewModels()
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            setContentView(R.layout.activity_main)
+
+            // Access and modify the shared data
+            sharedViewModel.data = "Hello from MainActivity"
+
+            // Start the second activity
+            // ...
+        }
+    }
+
+    // Second Activity
+    class SecondActivity : AppCompatActivity() {
+        private val sharedViewModel: SharedViewModel by viewModels()
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            setContentView(R.layout.activity_second)// Access the shared data
+            val data = sharedViewModel.data
+            // ...
+        }
+    }
+
+
+
+16) --- ------------ IMPORTANT ----- LIFECycleOwner ---------
+
+    --- From Gemini ----
+    Explain Compose LifeCycle Owner ?
+
+    The Android framework has a well-defined lifecycle for components like Activities and Fragments.
+    This lifecycle (e.g., onCreate, onStart, onResume, onPause, onStop, onDestroy) is crucial for managing resources,
+
+    Compose itself doesn't have a built-in lifecycle in the same way that Activities and Fragments do.
+    However, many Android components and libraries ->
+            (like LiveData, Flow, ViewModel, and coroutines)
+    do rely on the Android lifecycle.
+
+    The Compose Lifecycle Owner acts as a bridge between the Android lifecycle and the Compose UI.
+    It provides a way for Compose to be aware of and react to the Android lifecycle events.
+
+    ----------- How the Compose Lifecycle Owner Works --------
+
+    1) setContent: When you call setContent in an Activity or Fragment, the framework sets up a
+        CompositionLocalProvider that provides the LifecycleOwner to the Compose composition.
+
+        class MainActivity : ComponentActivity() {
+            override fun onCreate(savedInstanceState: Bundle?) {
+                super.onCreate(savedInstanceState)
+                enableEdgeToEdge()
+                setContent {
+                    AndroidCleanArchitectureTheme {
+                        // Launch Effect
+                        val lifeCycle = LocalLifecycleOwner.current.lifecycle
+                        LaunchedEffect(key1 = lifeCycle) {
+                            repeatOnLifecycle(state = Lifecycle.State.STARTED) {
+                                EventBus.events.collect { events ->
+                                    if(events is Event.Toast){
+                                        Toast.makeText(this@MainActivity, events.message, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }
+
+                        Scaffold(
+                            topBar = { /* SearchBar() */ },
+                            content = { innerPadding -> // Accept the PaddingValues parameter
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding) // Apply the padding
+                                ) {
+                                    // some nested Composables
+                                    //ProductsScreen()
+                                    CallbackExample()
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+    2) LocalLifecycleOwner.current: Inside any composable, you can use LocalLifecycleOwner.current
+        to get a reference to the LifecycleOwner that's associated with the current context.
+    3) Implicit Propagation: The LifecycleOwner is implicitly passed down the composition tree.
+        Any composable that's a child of the CompositionLocalProvider can access it.
+    4) Lifecycle-Aware Operations: You can then use this LifecycleOwner to perform lifecycle-aware operations, such as:
+        Observing LiveData or collecting Flows.
+        Launching coroutines in a LifecycleScope.
+        Running code when the lifecycle state changes.
+
+    ----------- How Compose react to the Android lifecycle events ? ----------
+
+
+
+
+
+
+
+
+
+
+
+
+
